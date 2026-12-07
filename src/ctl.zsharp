@@ -152,6 +152,7 @@ class Ctl {
         if ($c == "list-sockets") { return $this->cmdSockets($o); }
         if ($c == "list-dependencies") { return $this->cmdDeps($o); }
         if ($c == "analyze") { return $this->cmdAnalyze($o); }
+        if ($c == "verify") { return $this->cmdVerify($o, $o->pos); }
         if ($c == "daemon-reload" || $c == "daemon-reexec") { return $this->simple($o, [$c]); }
         if ($c == "reset-failed") { return $this->simple($o, util.concat(["reset-failed"], $this->units($o))); }
         if ($c == "isolate") { return $this->simple($o, util.concat(["isolate"], $this->units($o))); }
@@ -172,7 +173,7 @@ class Ctl {
     func usage() {
         return "zenitctl [OPCJE] POLECENIE [JEDNOSTKA...]\n\n"
             . "Jednostki:   start stop restart reload try-restart reload-or-restart kill reset-failed\n"
-            . "Informacje:  status show is-active is-failed list-units list-jobs list-timers list-sockets list-dependencies cat analyze\n"
+            . "Informacje:  status show is-active is-failed list-units list-jobs list-timers list-sockets list-dependencies cat analyze verify\n"
             . "Pliki:       enable disable mask unmask is-enabled list-unit-files get-default set-default\n"
             . "System:      daemon-reload isolate default rescue emergency poweroff reboot halt kexec is-system-running\n\n"
             . "Opcje: --user --no-block --now --no-reload -a -t TYP --state=S --failed -p WŁAŚCIWOŚĆ --value -n N --signal=S -q\n";
@@ -583,8 +584,87 @@ class Ctl {
         return 0;
     }
 
+    # ───────────── verify (offline) ─────────────
+
+    # Pierwsze słowo polecenia Exec*= bez modyfikatorów (- @ + ! :); "" gdy puste
+    func execBinary($v) {
+        $v = trim($v);
+        while ($v != "" && contains("-@+!:", substr($v, 0, 1))) { $v = substr($v, 1, strlen($v) - 1); }
+        if ($v == "") { return ""; }
+        $w = split($v, " ");
+        return $w[0];
+    }
+
+    # Sprawdza jednostkę bez zenitd: [["error"|"warn", komunikat], ...]
+    public func verifyUnit($name) {
+        $res = [];
+        $loc = $this->loader->locate($name);
+        if ($loc == null) { return [["error", "nie znaleziono pliku jednostki"]]; }
+        if ($loc["masked"]) { return [["warn", "jednostka jest zamaskowana (/dev/null)"]]; }
+        $u = $this->loader->load($name);
+        if ($u->loadError != "") { return [["error", "błąd ładowania: " . $u->loadError]]; }
+        foreach ($u->warnings as $w) { $res[] = ["warn", $w]; }
+        # tylko zależności zapisane jawnie w pliku — niejawne (DefaultDependencies) wskazują jednostki systemowe
+        foreach (["Requires", "Requisite", "BindsTo", "Wants", "PartOf", "Conflicts", "OnFailure"] as $k) {
+            foreach ($u->getList("Unit", $k) as $raw) {
+                $d = util.normalizeName($raw);
+                if ($this->loader->locate($d) != null) { continue; }
+                $sev = ($k == "Requires" || $k == "Requisite" || $k == "BindsTo") ? "error" : "warn";
+                $res[] = [$sev, $k . "=" . $d . ": nie znaleziono jednostki"];
+            }
+        }
+        if ($u->type == "service") {
+            # jak Service::svcType(): bez Type= i bez ExecStart= usługa jest typu oneshot
+            $type = lower($u->get("Service", "Type", ""));
+            if ($type == "") { $type = $u->has("Service", "ExecStart") ? "simple" : "oneshot"; }
+            if (!util.contains_item(["simple", "exec", "forking", "oneshot", "notify", "idle", "dbus"], $type)) {
+                $res[] = ["error", "Type=" . $type . ": nieznany typ usługi"];
+            }
+            $starts = $u->getAll("Service", "ExecStart");
+            if (count($starts) == 0 && $type != "oneshot") { $res[] = ["error", "brak ExecStart= (wymagane poza Type=oneshot)"]; }
+            if (count($starts) > 1 && $type != "oneshot") { $res[] = ["error", "wiele ExecStart= jest dozwolone tylko w Type=oneshot"]; }
+            if ($type == "forking" && !$u->has("Service", "PIDFile")) { $res[] = ["warn", "Type=forking bez PIDFile= — PID będzie zgadywany"]; }
+            foreach (["ExecStart", "ExecStartPre", "ExecStartPost", "ExecReload", "ExecStop", "ExecStopPost"] as $k) {
+                foreach ($u->getAll("Service", $k) as $v) {
+                    $bin = $this->execBinary($v);
+                    if ($bin == "") { continue; }
+                    if (!starts_with($bin, "/")) { $res[] = ["error", $k . "=: ścieżka programu musi być bezwzględna: " . $bin]; continue; }
+                    if ($this->sys->stat($bin) == 0 && !starts_with(trim($v), "-")) { $res[] = ["warn", $k . "=: brak pliku " . $bin]; }
+                }
+            }
+        }
+        if ($u->type == "socket") {
+            $has = $u->has("Socket", "ListenStream") || $u->has("Socket", "ListenDatagram");
+            if (!$has) { $res[] = ["error", "brak ListenStream=/ListenDatagram="]; }
+            if ($u->getBool("Socket", "Accept", false)) { $res[] = ["error", "Accept=yes nie jest obsługiwane przez zenitd"]; }
+        }
+        if ($u->type == "timer") {
+            $has = false;
+            foreach (["OnCalendar", "OnBootSec", "OnStartupSec", "OnActiveSec", "OnUnitActiveSec", "OnUnitInactiveSec"] as $k) {
+                if ($u->has("Timer", $k)) { $has = true; }
+            }
+            if (!$has) { $res[] = ["error", "brak wyzwalacza (OnCalendar=, OnBootSec=, ...)"]; }
+        }
+        return $res;
+    }
+
+    # 0 = bez błędów (ostrzeżenia dozwolone), 1 = co najmniej jeden błąd
+    func cmdVerify($o, $names) {
+        if (count($names) == 0) { $this->err("Podaj nazwę jednostki.\n"); return 1; }
+        $rc = 0;
+        foreach ($names as $raw) {
+            $n = $this->unitArg($raw);
+            foreach ($this->verifyUnit($n) as $f) {
+                if ($f[0] == "error") { $rc = 1; $this->err($n . ": błąd: " . $f[1] . "\n"); }
+                elseif (!$o->quiet) { $this->out($this->paint("33", $n . ": uwaga: " . $f[1]) . "\n"); }
+            }
+        }
+        return $rc;
+    }
+
     func cmdAnalyze($o) {
         $sub = count($o->pos) > 0 ? $o->pos[0] : "time";
+        if ($sub == "verify") { return $this->cmdVerify($o, util.drop_first($o->pos)); }
         $r = $this->call(["blame"]);
         if ($r == null) { return $this->notRunning(); }
         $rows = [];

@@ -25,7 +25,7 @@ zenitd czyta pliki jednostek systemd i implementuje **podzbiór** dyrektyw. Niez
 `systemctl`: start stop restart reload try-restart reload-or-restart condrestart status show is-active is-failed is-enabled
 enable disable mask unmask cat list-units list-unit-files list-jobs list-timers list-sockets list-dependencies get-default
 set-default isolate default rescue emergency daemon-reload daemon-reexec reset-failed kill show-environment set-environment
-unset-environment is-system-running poweroff reboot halt kexec analyze (time|blame). Opcje: `--user --no-block --now --no-reload
+unset-environment is-system-running poweroff reboot halt kexec analyze (time|blame|verify) oraz `verify` (kontrola plików jednostek offline). Opcje: `--user --no-block --now --no-reload
 -a -t --state= --failed -p --value -n --signal= --kill-whom= -q --no-legend --no-pager` (ostatnia jest ignorowana).
 Nieobsługiwane: suspend hibernate edit preset link revert.
 

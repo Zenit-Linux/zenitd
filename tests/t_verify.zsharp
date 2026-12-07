@@ -1,0 +1,62 @@
+import Workspace.sys;
+import Workspace.util;
+import Workspace.config;
+import Workspace.ctl;
+
+func eq($name, $got, $want) {
+    if ($got == $want) { echo "ok   " . $name; return 0; }
+    echo "FAIL " . $name . " got=" . strval($got) . " want=" . strval($want);
+    return 1;
+}
+func kinds($res) {
+    $k = [];
+    foreach ($res as $r) { $k[] = $r[0]; }
+    return join($k, ",");
+}
+
+$f = 0;
+$u = "/usr/lib/zenit/system/";
+$s = new Sys();
+$s->addFile("/bin/ok", "x");
+$s->addFile($u . "good.service", "[Unit]\nDescription=G\n[Service]\nExecStart=/bin/ok --flag\n");
+$s->addFile($u . "noexec.service", "[Unit]\nDescription=N\n[Service]\nType=simple\n");
+$s->addFile($u . "implicit.service", "[Unit]\nDescription=I\n[Service]\nExecStop=/bin/ok\n");
+$s->addFile($u . "oneshot.service", "[Service]\nType=oneshot\nExecStart=/bin/ok\nExecStart=/bin/ok\n");
+$s->addFile($u . "relative.service", "[Service]\nExecStart=ok --x\n");
+$s->addFile($u . "missingbin.service", "[Service]\nExecStart=/bin/nie-ma\n");
+$s->addFile($u . "optional.service", "[Service]\nExecStart=-/bin/nie-ma\n");
+$s->addFile($u . "badtype.service", "[Service]\nType=wat\nExecStart=/bin/ok\n");
+$s->addFile($u . "needs.service", "[Unit]\nRequires=ghost.service\nWants=ghost2.service\n[Service]\nExecStart=/bin/ok\n");
+$s->addFile($u . "typo.service", "[Service]\nExecStart=/bin/ok\nExecStrat=/bin/ok\n");
+$s->addFile($u . "nolisten.socket", "[Socket]\nService=good.service\n");
+$s->addFile($u . "accept.socket", "[Socket]\nListenStream=/run/a.sock\nAccept=yes\n");
+$s->addFile($u . "notrig.timer", "[Timer]\nPersistent=yes\n");
+$s->addFile($u . "cal.timer", "[Timer]\nOnCalendar=daily\n");
+$s->symlink("/dev/null", "/etc/zenit/system/masked.service");
+$cfg = config.load($s, "system", ["HOME" => "/root"]);
+$c = new Ctl($s, $cfg);
+
+$f += eq("good unit is clean", count($c->verifyUnit("good.service")), 0);
+$f += eq("missing file", kinds($c->verifyUnit("nope.service")), "error");
+$f += eq("masked is warning", kinds($c->verifyUnit("masked.service")), "warn");
+$f += eq("explicit simple without ExecStart", kinds($c->verifyUnit("noexec.service")), "error");
+$f += eq("no Type and no ExecStart is implicit oneshot", count($c->verifyUnit("implicit.service")), 0);
+$f += eq("oneshot may repeat ExecStart", count($c->verifyUnit("oneshot.service")), 0);
+$f += eq("relative path", kinds($c->verifyUnit("relative.service")), "error");
+$f += eq("missing binary warns", kinds($c->verifyUnit("missingbin.service")), "warn");
+$f += eq("dash prefix silences missing binary", count($c->verifyUnit("optional.service")), 0);
+$f += eq("bad Type", kinds($c->verifyUnit("badtype.service")), "error");
+$f += eq("missing Requires=error, Wants=warn", kinds($c->verifyUnit("needs.service")), "error,warn");
+$f += eq("typo directive warns", kinds($c->verifyUnit("typo.service")), "warn");
+$f += eq("socket without Listen", kinds($c->verifyUnit("nolisten.socket")), "error");
+$f += eq("socket Accept=yes", kinds($c->verifyUnit("accept.socket")), "error");
+$f += eq("timer without trigger", kinds($c->verifyUnit("notrig.timer")), "error");
+$f += eq("timer OnCalendar ok", count($c->verifyUnit("cal.timer")), 0);
+$f += eq("execBinary strips modifiers", $c->execBinary("-@/bin/x a b"), "/bin/x");
+
+$f += eq("verify rc ok", $c->run(["verify", "good.service"]), 0);
+$f += eq("verify rc error", $c->run(["verify", "good.service", "noexec.service"]), 1);
+$f += eq("verify rc warn only", $c->run(["verify", "-q", "missingbin.service"]), 0);
+$f += eq("analyze verify rc", $c->run(["analyze", "verify", "relative.service"]), 1);
+$f += eq("verify without args", $c->run(["verify"]), 1);
+exit($f);

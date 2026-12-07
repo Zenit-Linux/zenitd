@@ -1,4 +1,27 @@
-# Zmiany w zenitd (sesja „poligon dla Z#")
+# Zmiany w zenitd
+
+## Sesja „verify i dokumentacja"
+
+Nowe polecenie `zenitctl verify` i strona z dokumentacją.
+
+| Plik | Zmiana |
+|---|---|
+| `src/ctl.zsharp` | **Nowe**: `verify UNIT...` (także `analyze verify UNIT...`) — kontrola plików jednostek bez demona: `verifyUnit()`, `execBinary()`, `cmdVerify()`. Błędy: brak pliku, błąd ładowania, `Requires=`/`Requisite=`/`BindsTo=` na brakującą jednostkę, nieznany `Type=`, brak/wiele `ExecStart=`, względna ścieżka programu, `.socket` bez `Listen*=` lub z `Accept=yes`, `.timer` bez wyzwalacza. Uwagi: nieznane dyrektywy, brakujące cele `Wants=`/`PartOf=`/`Conflicts=`/`OnFailure=`, brak pliku programu, `Type=forking` bez `PIDFile=`, jednostka zamaskowana. Kod wyjścia 1 tylko przy błędach. `usage()` zaktualizowane. |
+| `tests/t_verify.zsharp` | **nowy**: 22 asercje dla `verify` (usługi, gniazda, timery, kody wyjścia). |
+| `scripts/test.sh` | dodany zestaw `t_verify`. |
+| `docs/GETTING-STARTED.md`, `UNITS.md`, `CLI.md`, `CONFIG.md`, `TESTING.md` | **nowe** dokumenty. |
+| `docs/COMPAT.md` | `verify` na liście poleceń. |
+| `README.md` | `verify` w użyciu, sekcja „Dokumentacja”, rozszerzony układ repozytorium. |
+| `website/` | **nowa** strona (TypeScript + esbuild): `package.json`, `package-lock.json`, `tsconfig.json`, `scripts/build.mjs`, `scripts/test.mjs`, `src/*.ts`, `src/styles.css`. Testy pilnują spójności z kodem (dyrektywy vs `knownKeys` w `src/unit.zsharp`, moduły vs `Z#.toml`, polecenia vs `src/ctl.zsharp`, przykłady vs `data/examples`). |
+| `index.html` | **nowy** (wcześniej pusty): wejście strony. |
+| `.github/workflows/build-docs.yml` | **nowy** (wcześniej pusty): build, testy i publikacja w GitHub Pages. |
+| `.gitignore` | **nowy**. |
+
+Uwaga: testy Z# (`t_verify`) napisano bez dostępu do interpretera `zsc0` — przed scaleniem uruchom `scripts/test.sh`.
+
+---
+
+## Wcześniejsza sesja „poligon dla Z#"
 
 Pliki zmienione względem archiwum wejściowego:
 

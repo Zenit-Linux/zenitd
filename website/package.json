@@ -1,1 +1,20 @@
-
+{
+  "name": "zenitd-website",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Strona i dokumentacja zenitd (TypeScript): przewodniki, opis jednostek, polecenia, architektura, status",
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": { "node": ">=20" }
+}

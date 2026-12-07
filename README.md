@@ -38,6 +38,7 @@ zenitctl start|stop|restart|reload|try-restart UNIT...
 zenitctl enable --now sshd       # działa też offline (chroot, budowa obrazów)
 zenitctl list-units [-a] [-t service] [--failed]
 zenitctl list-timers | list-sockets | list-dependencies UNIT | analyze blame
+zenitctl verify nginx.service    # kontrola plików jednostek offline (bez demona), kod 1 przy błędach
 zenitctl isolate rescue.target   # albo: default | rescue | emergency
 journalctl -u nginx -f           # dziennik
 shutdown -r now / reboot / poweroff
@@ -73,13 +74,23 @@ src/execspec.zsharp, cgroup.zsharp, journal.zsharp, config.zsharp, boot.zsharp
 src/control.zsharp, proto.zsharp, ctl.zsharp, compat.zsharp                 sterowanie i zgodność
 data/                jednostki domyślne, przykłady, zenit.conf
 tests/               testy w interpreterze z fałszywym Sys (tests/fake)
-docs/                ARCHITECTURE.md, COMPAT.md, EXTERN.md
+docs/                GETTING-STARTED, UNITS, CLI, CONFIG, COMPAT, ARCHITECTURE, EXTERN, TESTING, CHANGES (.md)
+website/             strona z dokumentacją (TypeScript, esbuild), publikowana w GitHub Pages
+index.html           wejście strony (ładuje website/dist/)
 ```
+
+## Dokumentacja
+
+Strona: GitHub Pages budowane przez `.github/workflows/build-docs.yml` (Settings → Pages → Source: *GitHub Actions*).
+Lokalnie: `cd website && npm ci && npm run check` (typy, testy spójności z kodem, build), potem otwórz `index.html`
+przez dowolny serwer statyczny (np. `python3 -m http.server`). Spis dokumentów: [Szybki start](docs/GETTING-STARTED.md),
+[Jednostki](docs/UNITS.md), [Polecenia](docs/CLI.md), [Konfiguracja](docs/CONFIG.md), [Zgodność z systemd](docs/COMPAT.md),
+[Architektura](docs/ARCHITECTURE.md), [Testy](docs/TESTING.md).
 
 ## Testy
 
 ```
-ZSC0=/ścieżka/do/zsc0 scripts/test.sh                    # 243 asercje, bez roota i bez jądra
+ZSC0=/ścieżka/do/zsc0 scripts/test.sh                    # testy logiki, bez roota i bez jądra
 ZSHARP_HOME=/ścieżka/do/Z-Sharp scripts/native-check.sh  # zgodność z podzbiorem natywnym Z#
 ```
 
